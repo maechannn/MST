@@ -168,7 +168,37 @@ function createRoom(code) {
     finalCountdownEnd: null,
     // Replay recording (startCountdown で開始し gameEnd で確定)
     rec: null,
+    // Turn battle
+    turn: null,         // 今のターンのプレイヤー id
+    turnDigsLeft: 0,    // このターンに残っている「開ける」回数
   };
+}
+
+// ============================================================
+// TURN BATTLE
+// ============================================================
+const TURN_DIGS_NORMAL = 1;      // 通常のターンに開けられる回数
+const TURN_DIGS_AFTER_BOMB = 5;  // 相手が地雷を踏んだ次のターンに開けられる回数
+
+function emitTurn(room) {
+  bcast(room, 'turnUpdate', { turn: room.turn, digsLeft: room.turnDigsLeft });  // リプレイにも記録
+}
+
+function passTurn(room, fromPid, digs) {
+  const opp = getOpponent(room, fromPid);
+  room.turn = opp ? opp.id : fromPid;
+  room.turnDigsLeft = digs;
+}
+
+// 1回「開ける」が成功したあとのターン処理（hitBomb: 地雷を踏んだか）
+function afterTurnDig(room, pid, hitBomb) {
+  if (room.rule !== 'turn' || room.state !== 'playing') return;
+  if (hitBomb) passTurn(room, pid, TURN_DIGS_AFTER_BOMB);
+  else {
+    room.turnDigsLeft--;
+    if (room.turnDigsLeft <= 0) passTurn(room, pid, TURN_DIGS_NORMAL);
+  }
+  emitTurn(room);
 }
 
 // ============================================================
@@ -337,6 +367,8 @@ function distributeItems(room) {
 // ============================================================
 function checkFinalCountdown(room) {
   if (room.finalCountdownActive) return;
+  // Turn Battle は30秒で打ち切らず、安全マスを全部開けるまで続ける
+  if (room.rule === 'turn') return;
   // Count unrevealed SAFE cells only (not mines)
   let unrevealedSafe = 0;
   for (let r = 0; r < room.rows; r++) {
@@ -453,6 +485,12 @@ function startCountdown(room) {
     room.gameStartTime = Date.now();
     bcast(room, 'gameStart');
     startItemTimer(room);
+    if (room.rule === 'turn') {
+      // 先攻はランダム
+      room.turn = room.players[Math.floor(Math.random() * room.players.length)].id;
+      room.turnDigsLeft = TURN_DIGS_NORMAL;
+      emitTurn(room);
+    }
   }, 5000);
 }
 
@@ -473,6 +511,7 @@ function resetRoom(room) {
   room.finalCountdownActive = false;
   if (room.finalCountdownTimer) clearTimeout(room.finalCountdownTimer);
   room.finalCountdownTimer = null;
+  room.turn = null; room.turnDigsLeft = 0;
   room.players.forEach(p => {
     room.scores[p.id] = { cells: 0, bombs: 0 };
     room.penalties[p.id] = null;
@@ -572,7 +611,7 @@ io.on('connection', (socket) => {
     const room = rooms[currentRoom];
     if (!room || room.state !== 'ruleSelect') return;
     if (playerId !== room.host) { socket.emit('notHost'); return; }
-    if (!['standard', 'itemChaos', 'deathmatch'].includes(rule)) return;
+    if (!['standard', 'itemChaos', 'deathmatch', 'turn'].includes(rule)) return;
     room.rule = rule;
     room.state = 'stageSelect';
     io.to(currentRoom).emit('goToStageSelect', { rule, host: room.host });
@@ -656,6 +695,8 @@ io.on('connection', (socket) => {
 
       const penalty = room.penalties[playerId];
       if (penalty && Date.now() < penalty.until) { socket.emit('penalized'); return; }
+      // ターン制: 自分のターン以外は開けられない（旗は立てられる）
+      if (room.rule === 'turn' && room.turn !== playerId) { socket.emit('notYourTurn'); return; }
 
       const key = `${row},${col}`;
       if (room.revealedBy[row][col] !== null) return;
@@ -684,19 +725,23 @@ io.on('connection', (socket) => {
           endGameDeathmatch(room, playerId);
           return;
         }
-        // Standard / Item Chaos
+        // Standard / Item Chaos / Turn
         room.scores[playerId].bombs++;
         room.bombsRevealed[key] = true;
         room.revealedBy[row][col] = '__bomb__';
         room.revealedCount++;
-        room.penalties[playerId] = { until: Date.now() + 5000 };
+        // ターン制では5秒の操作停止の代わりに、相手の次のターンが5回になる
+        const isTurn = room.rule === 'turn';
+        if (!isTurn) room.penalties[playerId] = { until: Date.now() + 5000 };
         bcast(room, 'bombHit', {
           row, col, playerId,
-          penaltyUntil: room.penalties[playerId].until,
-          scores: getScores(room)
+          penaltyUntil: isTurn ? 0 : room.penalties[playerId].until,
+          scores: getScores(room),
+          turnMode: isTurn
         });
         recordTimeline(room, playerId, 'bomb');
         checkGameEnd(room);
+        afterTurnDig(room, playerId, true);
       } else {
         if (cell.number === 0) {
           const cascaded = performCascade(room.board, room.rows, room.cols, row, col);
@@ -726,6 +771,7 @@ io.on('connection', (socket) => {
           recordTimeline(room, playerId, 'dig');
         }
         checkGameEnd(room);
+        afterTurnDig(room, playerId, false);
       }
     } catch (err) { console.error('Error in dig:', err); }
   });

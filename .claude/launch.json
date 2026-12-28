@@ -12,6 +12,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["experiment-server.js"],
       "port": 3001
+    },
+    {
+      "name": "analysis",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["analysis/serve.js"],
+      "port": 4321
     }
   ]
 }

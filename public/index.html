@@ -42,12 +42,12 @@ body{font-family:'Segoe UI','Hiragino Sans',sans-serif;background:#1a1a2e;color:
 .select-subtitle{color:#8899aa;margin-bottom:1.5rem;}
 .host-badge{background:#f5a623;color:#1a1a2e;padding:.3rem .8rem;border-radius:8px;font-size:.8rem;font-weight:700;margin-bottom:1rem;}
 .not-host-msg{color:#8899aa;font-size:.9rem;margin-bottom:1rem;}
-/* Rule grid: 2x2 layout. Standard=left half, Chaos=top-right, Deathmatch=bottom-right */
-.rule-grid{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:1rem;margin-bottom:1.5rem;width:520px;height:280px;}
+/* Rule grid: Standard=left column, Chaos / Deathmatch / Turn Battle stacked on the right */
+.rule-grid{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr 1fr;gap:1rem;margin-bottom:1.5rem;width:520px;height:390px;}
 .stage-grid{display:flex;gap:1.2rem;margin-bottom:1.5rem;flex-wrap:wrap;justify-content:center;}
 .rule-card,.stage-card{padding:1.5rem;border-radius:16px;border:3px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);cursor:pointer;transition:all .3s;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;}
 .stage-card{width:240px;}
-.rule-card[data-rule="standard"]{grid-row:1/3;}
+.rule-card[data-rule="standard"]{grid-row:1/4;}
 .rule-card:hover,.stage-card:hover{transform:translateY(-4px);border-color:rgba(255,255,255,.3);}
 .rule-card.selected,.stage-card.selected{border-color:#f5a623;background:rgba(245,166,35,.1);box-shadow:0 0 20px rgba(245,166,35,.3);}
 .rule-card.disabled,.stage-card.disabled{opacity:.5;cursor:not-allowed;pointer-events:none;}
@@ -142,6 +142,14 @@ body.demo-mode .stage-card[data-demo-only]{display:flex;}
 /* 常にレイアウト上の場所を確保しておき、表示/非表示で盤面がずれないようにする */
 .final-countdown-bar{visibility:hidden;background:rgba(233,69,96,.15);border:2px solid #e94560;border-radius:10px;padding:.5rem 2rem;margin-bottom:.5rem;font-size:1.2rem;font-weight:800;color:#e94560;text-align:center;min-width:200px;}
 .final-countdown-bar.active{visibility:visible;animation:countdownPulse 1s ease infinite alternate;}
+/* Turn battle（Turn Battle の試合ではカウントダウン開始時から表示しておき、試合中に盤面がずれないようにする） */
+.turn-bar{display:none;border-radius:10px;padding:.4rem 1.5rem;margin-bottom:.5rem;font-size:1.05rem;font-weight:800;text-align:center;min-width:260px;border:2px solid rgba(255,255,255,.2);color:#aaa;background:rgba(255,255,255,.04);}
+.turn-bar.active{display:block;}
+.turn-bar.my-turn{border-color:#f5a623;color:#f5a623;background:rgba(245,166,35,.12);animation:countdownPulse 1s ease infinite alternate;}
+.turn-bar.bonus{border-color:#e94560;color:#fff;background:rgba(233,69,96,.35);}
+#mineBoard.not-my-turn td:not(.revealed):not(.auto-opened){cursor:not-allowed;}
+#mineBoard.not-my-turn{opacity:.8;}
+.player-panel.has-turn{box-shadow:0 0 22px rgba(245,166,35,.55);}
 @keyframes countdownPulse{0%{background:rgba(233,69,96,.1);transform:scale(1);}100%{background:rgba(233,69,96,.25);transform:scale(1.03);}}
 
 #mineBoard{border-collapse:collapse;border:3px solid #555;}
@@ -328,6 +336,7 @@ body.replay-mode #mineBoard td.flag-p1.flag-p2::before{ left:70%; }
     <div class="rule-card" data-rule="standard"><h3>Standard</h3><p>Classic competitive minesweeper. Dig cells, claim territory, avoid bombs. -10 penalty per bomb.</p></div>
     <div class="rule-card" data-rule="itemChaos"><h3>Item Chaos</h3><p>Wild item battle! Items appear every 100 combined cells. Use detectors, barriers, and sabotage!</p></div>
     <div class="rule-card" data-rule="deathmatch"><h3>Deathmatch</h3><p>One life only. Hit a single bomb and it's instant game over. Pure tension.</p></div>
+    <div class="rule-card" data-rule="turn"><h3>Turn Battle</h3><p>Take turns digging one cell at a time. Hit a bomb and your opponent gets 5 digs in a row!</p></div>
   </div>
 </div>
 
@@ -387,6 +396,7 @@ body.replay-mode #mineBoard td.flag-p1.flag-p2::before{ left:70%; }
   <div class="board-container">
     <div class="game-mode-label" id="gameModeLabel"></div>
     <div class="final-countdown-bar" id="finalCountdown">⏱ 30</div>
+    <div class="turn-bar" id="turnBar"></div>
     <div style="position:relative;">
       <table id="mineBoard"></table>
       <div class="penalty-overlay" id="myPenaltyOverlay">
@@ -796,7 +806,7 @@ socket.on('goToStageSelect', ({ rule, host }) => {
       document.getElementById('itemFreqBox').classList.add('disabled-slider');
     }
   }
-  const ruleNames = { standard:'Standard', itemChaos:'Item Chaos', deathmatch:'Deathmatch' };
+  const ruleNames = { standard:'Standard', itemChaos:'Item Chaos', deathmatch:'Deathmatch', turn:'Turn Battle' };
   document.getElementById('stageSubtitle').textContent = `Rule: ${ruleNames[rule]} — Choose a board size`;
 });
 
@@ -894,7 +904,7 @@ socket.on('countdownStart', ({ duration, players, rows, cols, rule, stage }) => 
   selectedItem = null; myInventory = []; oppInventory = [];
 
   // Show game mode label
-  const ruleLabels = { standard:'Standard', itemChaos:'Item Chaos', deathmatch:'Deathmatch' };
+  const ruleLabels = { standard:'Standard', itemChaos:'Item Chaos', deathmatch:'Deathmatch', turn:'Turn Battle' };
   const stageLabels = { A:'Stage A (30×30)', B:'Stage B (25×25)', C:'Stage C (20×20)', D:'Stage D (15×15)' };
   document.getElementById('gameModeLabel').textContent = `${ruleLabels[rule] || ''} — ${stageLabels[stage] || ''}`;
 
@@ -902,6 +912,14 @@ socket.on('countdownStart', ({ duration, players, rows, cols, rule, stage }) => 
   document.getElementById('leftItems').style.display = rule === 'itemChaos' ? 'grid' : 'none';
   document.getElementById('rightItems').style.display = rule === 'itemChaos' ? 'grid' : 'none';
   if (rule === 'itemChaos') { buildItemInventory('leftItems'); buildItemInventory('rightItems'); }
+
+  // Reset turn UI（Turn Battle なら先攻が決まるまで「待機」表示で場所を確保）
+  resetTurnUI();
+  if (rule === 'turn') {
+    const bar = document.getElementById('turnBar');
+    bar.className = 'turn-bar active';
+    bar.textContent = 'Deciding who goes first...';
+  }
 
   // Reset final countdown（display は触らない：場所は常に確保したままにする）
   document.getElementById('finalCountdown').classList.remove('active');
@@ -962,6 +980,7 @@ function buildBoard(rows, cols) {
         if (REPLAY) return;   // リプレイは観戦専用
         if (gameState !== 'playing') return;
         if (selectedItem) { useItemOnCell(r, c); return; }
+        if (currentRule === 'turn' && currentTurn !== myPlayerId) return;
         socket.emit('dig', { row: r, col: c });
       });
       td.addEventListener('contextmenu', e => {
@@ -1037,7 +1056,7 @@ socket.on('cellsRevealed', ({ cells, playerId: pid, scores }) => {
   updateScores(scores);
 });
 
-socket.on('bombHit', ({ row, col, playerId: pid, scores, deathmatch }) => {
+socket.on('bombHit', ({ row, col, playerId: pid, scores, deathmatch, turnMode }) => {
   AUDIO.playRandom(['boom1', 'boom2']); // 自分・相手どちらの被弾でも鳴らす
   const td = getTd(row, col);
   if (td) {
@@ -1048,7 +1067,8 @@ socket.on('bombHit', ({ row, col, playerId: pid, scores, deathmatch }) => {
     setTimeout(() => boom.remove(), 600);
   }
   updateScores(scores);
-  if (!deathmatch) {
+  // Turn Battle は5秒ロックなし（地雷を踏むとターンが相手に移る）
+  if (!deathmatch && !turnMode) {
     if (REPLAY) showPanelPenalty(pid);          // 観戦視点: 盤面を隠さない
     else if (pid === myPlayerId) showMyPenalty();
     else showOpponentPenalty();
@@ -1093,6 +1113,43 @@ socket.on('flagUpdate', ({ row, col, flagged, owner }) => {
 });
 
 socket.on('penalized', () => {});
+
+// ============================================================
+// TURN BATTLE
+// ============================================================
+let currentTurn = null;
+
+function resetTurnUI() {
+  currentTurn = null;
+  const bar = document.getElementById('turnBar');
+  bar.className = 'turn-bar'; bar.textContent = '';
+  document.getElementById('mineBoard').classList.remove('not-my-turn');
+  document.getElementById('panelLeft').classList.remove('has-turn');
+  document.getElementById('panelRight').classList.remove('has-turn');
+}
+
+socket.on('turnUpdate', ({ turn, digsLeft }) => {
+  currentTurn = turn;
+  const mine = turn === myPlayerId;
+  const bonus = digsLeft > 1;
+  const bar = document.getElementById('turnBar');
+  bar.className = 'turn-bar active' + (mine ? ' my-turn' : '') + (bonus ? ' bonus' : '');
+  const myName = document.getElementById('leftName').textContent;
+  const oppName = document.getElementById('rightName').textContent;
+  const digsText = `${digsLeft} dig${digsLeft > 1 ? 's' : ''}`;
+  if (REPLAY) {
+    // 観戦視点: 「YOUR TURN」ではなく手番の人の名前を出す
+    const name = mine ? myName : oppName;
+    bar.className = 'turn-bar active' + (bonus ? ' bonus' : '');
+    bar.textContent = bonus ? `💥 ${name}'s BONUS TURN — ${digsText} left` : `▶ ${name}'s turn`;
+  }
+  else if (mine) bar.textContent = bonus ? `💥 BONUS! YOUR TURN — ${digsText} left` : `▶ YOUR TURN — ${digsText}`;
+  else bar.textContent = bonus ? `💥 ${oppName}'s BONUS TURN — ${digsText} left` : `${oppName}'s turn...`;
+  document.getElementById('mineBoard').classList.toggle('not-my-turn', !mine && !REPLAY);
+  document.getElementById('panelLeft').classList.toggle('has-turn', mine);
+  document.getElementById('panelRight').classList.toggle('has-turn', !mine);
+});
+socket.on('notYourTurn', () => {});
 
 function updateScores(scores) {
   const me = scores.find(s => s.id === myPlayerId);
@@ -1295,6 +1352,7 @@ socket.on('finalCountdownStart', ({ duration }) => {
 // ============================================================
 socket.on('gameEnd', ({ results, winner, rule, deathBy, timeline, gameDuration }) => {
   gameState = 'finished';
+  resetTurnUI();
   if (finalCountdownInterval) clearInterval(finalCountdownInterval);
   AUDIO.playBgm('drumroll'); // グラフ〜スコア開示の演出中
   showScreen('resultScreen');
@@ -1545,6 +1603,8 @@ function showButtons() {
 
 function countUp(el, target, duration, prefix, isNeg) {
   if (!el) return;
+  // マイナスの値（合計点など）は絶対値でカウントアップし、頭に「-」を付ける
+  if (target < 0 && !prefix) prefix = '-';
   const absTarget = Math.abs(target);
   if (absTarget === 0) { el.textContent = prefix ? `${prefix}0` : '0'; return; }
   let current = 0;
