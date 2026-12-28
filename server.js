@@ -367,6 +367,8 @@ function distributeItems(room) {
 // ============================================================
 function checkFinalCountdown(room) {
   if (room.finalCountdownActive) return;
+  // Turn Battle は30秒で打ち切らず、安全マスを全部開けるまで続ける
+  if (room.rule === 'turn') return;
   // Count unrevealed SAFE cells only (not mines)
   let unrevealedSafe = 0;
   for (let r = 0; r < room.rows; r++) {
